@@ -1,5 +1,8 @@
 module hauler.dev/go/hauler/v2
 
+// Cosign’s CLI verification package imports this helper even though Hauler does not enable its ACR credential-helper path.
+replace github.com/chrismellard/docker-credential-acr-env => ./internal/third_party/docker-credential-acr-env
+
 go 1.27.4
 
 require (
