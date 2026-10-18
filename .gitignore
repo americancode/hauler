@@ -38,6 +38,7 @@ trivy.out
 /store/
 registry/
 fileserver/
+hauler-original/
 cmd/hauler/binaries
 testdata/certs/
 
@@ -45,3 +46,4 @@ testdata/certs/
 CLAUDE.md
 **/CLAUDE.*
 .claude**
+__debug_bin*
