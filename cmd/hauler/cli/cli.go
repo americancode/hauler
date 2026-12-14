@@ -21,6 +21,11 @@ func New(ctx context.Context, ro *flags.CliRootOpts) *cobra.Command {
 		Short:   "Airgap Swiss Army Knife",
 		Example: "  View the Docs: https://docs.hauler.dev\n  Environment Variables: " + consts.HaulerDir + " | " + consts.HaulerTempDir + " | " + consts.HaulerWorkDir + " | " + consts.HaulerStoreDir + " | " + consts.HaulerIgnoreErrors + " | " + consts.HaulerRetries + " | " + consts.HaulerLogLevel + " | " + consts.HaulerAuditLevel + " | " + consts.HaulerConcurrency + " | " + consts.HaulerBlobConcurrency + " | " + consts.CaFile + " | " + consts.InsecureSkipTLSVerify + "\n  Warnings: Hauler commands and flags marked with (EXPERIMENTAL) are not yet stable and may change in the future.",
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			l := log.FromContext(ctx)
+			if cmd.Annotations[stderrLogs] == "true" {
+				l = log.NewLogger(cmd.ErrOrStderr())
+				cmd.SetContext(l.WithContext(cmd.Context()))
+			}
 			// check for log level env variable or flag
 			if ro.LogLevel == "" {
 				ro.LogLevel = os.Getenv(consts.HaulerLogLevel)
@@ -44,7 +49,6 @@ func New(ctx context.Context, ro *flags.CliRootOpts) *cobra.Command {
 				return fmt.Errorf("invalid --audit-level %q: must be one of none, standard, verbose", ro.AuditLevel)
 			}
 
-			l := log.FromContext(ctx)
 			l.SetLevel(ro.LogLevel)
 			l.Debugf("running cli command [%s]", cmd.CommandPath())
 

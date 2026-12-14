@@ -33,6 +33,7 @@ func addStore(parent *cobra.Command, ro *flags.CliRootOpts) {
 		addStoreSave(rso, ro),
 		addStoreServe(rso, ro),
 		addStoreInfo(rso, ro),
+		addStoreScan(rso, ro),
 		addStoreCopy(rso, ro),
 		addStoreAdd(rso, ro),
 		addStoreRemove(rso, ro),

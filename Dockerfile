@@ -2,13 +2,14 @@
 ARG BUILDPLATFORM
 ARG TARGETOS
 ARG TARGETARCH
-FROM --platform=${BUILDPLATFORM} docker.io/library/golang:1.27.2 AS builder
+FROM --platform=${BUILDPLATFORM} docker.io/library/golang:1.27.4 AS builder
 
 ARG VERSION=devel
 ARG COMMIT
 ARG BUILD_TIME
 ARG TARGETOS=linux
 ARG TARGETARCH
+ARG TRIVY_VERSION=0.77.0
 ARG PROJECT=hauler.dev/go/hauler/v2
 
 WORKDIR /workspace
@@ -33,6 +34,24 @@ RUN echo "hauler:x:1001:1001::/home/hauler:" > /etc/passwd \
 && mkdir /fileserver \
 && mkdir /registry
 
+# Trivy release binary, downloaded for the target image architecture.
+FROM alpine:3.23 AS trivy
+ARG TARGETARCH
+ARG TRIVY_VERSION=0.77.0
+RUN set -eu; \
+    case "${TARGETARCH}" in \
+      amd64) TRIVY_ARCH=64bit ;; \
+      arm64) TRIVY_ARCH=ARM64 ;; \
+      *) echo "unsupported Trivy architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    TRIVY_FILE="trivy_${TRIVY_VERSION}_Linux-${TRIVY_ARCH}.tar.gz"; \
+    TRIVY_URL="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"; \
+    wget -q "${TRIVY_URL}/${TRIVY_FILE}" -O /tmp/trivy.tar.gz; \
+    wget -q "${TRIVY_URL}/trivy_${TRIVY_VERSION}_checksums.txt" -O /tmp/checksums.txt; \
+    grep "  ${TRIVY_FILE}$" /tmp/checksums.txt | sha256sum -c -; \
+    tar -xzf /tmp/trivy.tar.gz -C /tmp trivy; \
+    install -m 0755 /tmp/trivy /usr/local/bin/trivy
+
 # release stage
 FROM alpine:3.23 AS release
 
@@ -42,7 +61,7 @@ RUN apk update && \
 
 RUN addgroup -g 1001 -S hauler && \
     adduser -u 1001 -S -G hauler -h /home/hauler hauler && \
-    mkdir -p /home/hauler /tmp /store /registry /fileserver && \
+    mkdir -p /home/hauler/.cache/trivy /tmp /store /registry /fileserver && \
     chown -R hauler:hauler /home/hauler /tmp /store /registry /fileserver && \
     chown -R hauler:hauler /usr/local/share/ca-certificates /etc/ssl/certs && \
     chown hauler:hauler /etc/ca-certificates.conf && \
@@ -50,7 +69,9 @@ RUN addgroup -g 1001 -S hauler && \
 
 COPY --from=builder --chown=hauler:hauler /home/hauler/. /home/hauler
 COPY --from=builder --chown=hauler:hauler /hauler /usr/local/bin/hauler
+COPY --from=trivy /usr/local/bin/trivy /usr/local/bin/trivy
 
+ENV TRIVY_CACHE_DIR=/home/hauler/.cache/trivy
 USER hauler
 RUN update-ca-certificates
 ENTRYPOINT [ "hauler" ]
@@ -103,5 +124,8 @@ RUN update-ca-certificates && \
 
 COPY --from=builder --chown=hauler:hauler /home/hauler/. /home/hauler
 COPY --from=builder --chown=hauler:hauler /hauler /usr/local/bin/hauler
+COPY --from=trivy /usr/local/bin/trivy /usr/local/bin/trivy
+
+ENV TRIVY_CACHE_DIR=/home/hauler/.cache/trivy
 
 WORKDIR /home/hauler

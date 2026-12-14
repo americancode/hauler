@@ -65,6 +65,22 @@ Or validate in CI:
 check-jsonschema --schemafile https://hauler.dev/schemas/v1/hauler-manifest.json hauler-manifest.yaml
 ```
 
+## Scan a store with Trivy
+
+The release and debug Docker images include Trivy. For local installs, install [Trivy](https://trivy.dev/docs/latest/getting-started/installation/) and make it available on `PATH`. Then run:
+
+```bash
+hauler store scan --store ./store
+hauler store scan --store ./store --output json > scan-report.json
+hauler store scan --store ./store --offline --cache-dir /path/to/trivy-cache
+```
+
+Hauler scans local image blobs for each stored platform and stages Helm charts, files, directories, and the files at Git repository `HEAD` for Trivy's filesystem scanner. Signatures, attestations, SBOMs, and other image metadata appear as skipped. The table lists vulnerability and misconfiguration findings. JSON includes the Trivy report for each scanned target.
+
+Online scans let Trivy update its vulnerability database when needed and reuse its cache between scans. In Docker, the cache is `/home/hauler/.cache/trivy` and lasts for the lifetime of the container; mount that directory as a volume to keep it across container replacements. Scan errors return a nonzero exit status after the report is written. Findings alone return zero. For disconnected use, [prepare the Trivy cache](https://trivy.dev/docs/latest/guide/advanced/air-gap/) before scanning. `--offline` uses those cached databases and disables online dependency lookups.
+
+For GitLab CI, copy `.gitlab-ci.yml_sample` to `.gitlab-ci.yml` and set `HAULER_MANIFEST_DIR` to the directory containing your YAML manifests. The sample syncs each manifest into its own store named from the YAML filename, then saves a matching report under `scan-reports/` (for example, `manifests/team-a.yaml` produces `scan-reports/team-a.json`). GitLab retains those reports as job artifacts; set `artifact_expire_in` to configure the retention period (30 days by default). Its optional CVE gate is disabled by default; set `CVE_GATE_MAX` (for example, `2`) to fail when unique CVEs exceed that limit, and list exact artifact references in `CVE_GATE_EXCLUDE_REFS` to exclude them from the count.
+
 ## Known Issues and Limits
 
 <!-- known-limits:start -->

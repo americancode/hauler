@@ -1,0 +1,85 @@
+spec:
+  inputs:
+    artifact_expire_in:
+      description: How long GitLab keeps the scan report artifact.
+      default: 30 days
+---
+
+stages:
+  - scan
+  - gate
+
+variables:
+  # Override these in the pipeline or project CI/CD variables as needed.
+  HAULER_IMAGE: "ghcr.io/hauler-dev/hauler:latest"
+  HAULER_MANIFEST_DIR: "./manifests"
+  # Leave empty to disable the CVE gate. Set to 2 to fail when there are >2
+  # unique CVEs after exclusions. Exclusions are exact store artifact references,
+  # comma-separated (for example: registry.example/app:v1,registry.example/db:v2).
+  CVE_GATE_MAX: ""
+  CVE_GATE_EXCLUDE_REFS: ""
+
+scan-store:
+  stage: scan
+  image:
+    name: "$HAULER_IMAGE"
+    # The Hauler image has `hauler` as its entrypoint; GitLab needs a shell.
+    entrypoint: [""]
+  script:
+    - |
+      mkdir -p stores scan-reports
+      found=false
+      for manifest in "$HAULER_MANIFEST_DIR"/*.yaml "$HAULER_MANIFEST_DIR"/*.yml; do
+        [ -f "$manifest" ] || continue
+        found=true
+        name=${manifest##*/}
+        name=${name%.*}
+        store="./stores/${name}"
+        echo "Syncing ${manifest} into ${store}"
+        hauler store sync --filename "$manifest" --store "$store"
+        hauler store scan --store "$store" --output json > "scan-reports/${name}.json"
+      done
+      if [ "$found" != true ]; then
+        echo "No YAML manifests found in ${HAULER_MANIFEST_DIR}" >&2
+        exit 1
+      fi
+  artifacts:
+    when: always
+    name: "store-scan-$CI_COMMIT_REF_SLUG-$CI_PIPELINE_ID"
+    paths:
+      - scan-reports/*.json
+    expire_in: "$[[ inputs.artifact_expire_in ]]"
+
+# Optional gate: enable by setting CVE_GATE_MAX to an integer, such as 2.
+# Counts unique CVE IDs across scanned artifacts, excluding exact references
+# listed in CVE_GATE_EXCLUDE_REFS.
+gate-cve-count:
+  stage: gate
+  image: alpine:3.23
+  when: always
+  needs:
+    - job: scan-store
+      artifacts: true
+  rules:
+    - if: '$CVE_GATE_MAX != ""'
+    - when: never
+  before_script:
+    - apk add --no-cache jq
+  script:
+    - |
+      case "$CVE_GATE_MAX" in
+        *[!0-9]*|'') echo "CVE_GATE_MAX must be a non-negative integer" >&2; exit 2 ;;
+      esac
+      cve_count="$(jq -s --arg exclude_refs "$CVE_GATE_EXCLUDE_REFS" '
+        ($exclude_refs | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))) as $excluded |
+        [.[] | .artifacts[]?
+          | select(.status == "scanned")
+          | select(.reference as $ref | ($excluded | index($ref) | not))
+          | .trivy.Results[]?.Vulnerabilities[]?.VulnerabilityID
+        ] | unique | length
+      ' scan-reports/*.json)"
+      echo "Unique CVEs after exclusions: ${cve_count} (limit: ${CVE_GATE_MAX})"
+      if [ "$cve_count" -gt "$CVE_GATE_MAX" ]; then
+        echo "CVE gate failed: count exceeds limit" >&2
+        exit 1
+      fi

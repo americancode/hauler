@@ -16,7 +16,10 @@ func main() {
 	logger := log.NewLogger(os.Stdout)
 	ctx = logger.WithContext(ctx)
 
-	if err := cli.New(ctx, &flags.CliRootOpts{}).ExecuteContext(ctx); err != nil {
+	if cmd, err := cli.New(ctx, &flags.CliRootOpts{}).ExecuteContextC(ctx); err != nil {
+		if cmd.Context() != nil {
+			logger = log.FromContext(cmd.Context())
+		}
 		logger.Errorf("%v", err)
 		cancel()
 		os.Exit(1)
