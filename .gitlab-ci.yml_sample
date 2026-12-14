@@ -13,6 +13,10 @@ variables:
   # Override these in the pipeline or project CI/CD variables as needed.
   HAULER_IMAGE: "ghcr.io/hauler-dev/hauler:latest"
   HAULER_MANIFEST_DIR: "./manifests"
+  # Keep scan staging on the same filesystem as each store so Hauler can
+  # hardlink OCI blobs instead of copying them. Change only if this path is
+  # mounted on the same filesystem as ./stores.
+  HAULER_SCAN_TEMP_ROOT: "./stores"
   # Leave empty to disable the CVE gate. Set to 2 to fail when there are >2
   # unique CVEs after exclusions. Exclusions are exact store artifact references,
   # comma-separated (for example: registry.example/app:v1,registry.example/db:v2).
@@ -35,9 +39,11 @@ scan-store:
         name=${manifest##*/}
         name=${name%.*}
         store="./stores/${name}"
+        scan_temp="${HAULER_SCAN_TEMP_ROOT}/${name}"
         echo "Syncing ${manifest} into ${store}"
         hauler store sync --filename "$manifest" --store "$store"
-        hauler store scan --store "$store" --output json > "scan-reports/${name}.json"
+        mkdir -p "$scan_temp"
+        HAULER_TEMP_DIR="$scan_temp" hauler store scan --store "$store" --output json > "scan-reports/${name}.json"
       done
       if [ "$found" != true ]; then
         echo "No YAML manifests found in ${HAULER_MANIFEST_DIR}" >&2
