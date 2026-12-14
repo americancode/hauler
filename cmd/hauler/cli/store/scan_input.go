@@ -211,10 +211,10 @@ func (s *storeScanner) stageImage(dir string, desc ocispec.Descriptor, manifest 
 			return err
 		}
 		if err := os.Link(src, dst); err != nil {
-			if err := os.Symlink(src, dst); err != nil {
-				if err := copyScanBlob(src, dst); err != nil {
-					return fmt.Errorf("staging blob %s: %w", blob.Digest, err)
-				}
+			// Trivy requires regular files in an OCI layout and rejects symlinks.
+			// Copy when the store and temp directory are on different filesystems.
+			if err := copyScanBlob(src, dst); err != nil {
+				return fmt.Errorf("staging blob %s: %w", blob.Digest, err)
 			}
 		}
 		staged[blob.Digest] = true

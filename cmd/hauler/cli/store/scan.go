@@ -104,14 +104,32 @@ func ScanCmd(ctx context.Context, path string, opts ScanOptions, out, diagnostic
 		return fmt.Errorf("writing scan report: %w", err)
 	}
 
-	failed := 0
+	var failed []scanResult
+	skipped := 0
+	targets := 0
 	for _, artifact := range report.Artifacts {
+		if artifact.Status == "skipped" {
+			skipped++
+			continue
+		}
+		targets++
 		if artifact.Status == "error" {
-			failed++
+			failed = append(failed, artifact)
 		}
 	}
-	if failed > 0 {
-		return fmt.Errorf("scan failed for %d of %d store targets", failed, len(report.Artifacts))
+	if len(failed) > 0 {
+		var details []string
+		for _, artifact := range failed {
+			target := artifact.Reference
+			if artifact.Platform != "" {
+				target += " (" + artifact.Platform + ")"
+			}
+			if artifact.Detail != "" {
+				target += ": " + artifact.Detail
+			}
+			details = append(details, target)
+		}
+		return fmt.Errorf("scan failed for %d of %d non-skipped store targets (%d skipped): %s", len(failed), targets, skipped, strings.Join(details, "; "))
 	}
 	return nil
 }
