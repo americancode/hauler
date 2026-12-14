@@ -44,6 +44,13 @@ scan-store:
         hauler store sync --filename "$manifest" --store "$store"
         mkdir -p "$scan_temp"
         HAULER_TEMP_DIR="$scan_temp" hauler store scan --store "$store" --output json > "scan-reports/${name}.json"
+        echo "Scan results for ${name}:"
+        printf 'REFERENCE\tTYPE\tPLATFORM\tSTATUS\tFINDINGS\n'
+        yq -r '.artifacts[] |
+          [.reference, (.type // "-"), (.platform // "-"), .status,
+           (if .status == "scanned" then
+              ([.trivy.Results[]? | ((.Vulnerabilities // [] | length) + (.Misconfigurations // [] | length))] | add // 0 | tostring)
+            else (.detail // "-") end)] | join("\t")' "scan-reports/${name}.json"
       done
       if [ "$found" != true ]; then
         echo "No YAML manifests found in ${HAULER_MANIFEST_DIR}" >&2
