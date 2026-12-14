@@ -38,7 +38,7 @@ RUN echo "hauler:x:1001:1001::/home/hauler:" > /etc/passwd \
 FROM alpine:3.23 AS trivy
 ARG TARGETARCH
 ARG TRIVY_VERSION=0.77.0
-RUN set -eu; \
+RUN set -eux; \
     case "${TARGETARCH}" in \
       amd64) TRIVY_ARCH=64bit ;; \
       arm64) TRIVY_ARCH=ARM64 ;; \
@@ -46,9 +46,13 @@ RUN set -eu; \
     esac; \
     TRIVY_FILE="trivy_${TRIVY_VERSION}_Linux-${TRIVY_ARCH}.tar.gz"; \
     TRIVY_URL="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"; \
-    wget -q "${TRIVY_URL}/${TRIVY_FILE}" -O /tmp/trivy.tar.gz; \
-    wget -q "${TRIVY_URL}/trivy_${TRIVY_VERSION}_checksums.txt" -O /tmp/checksums.txt; \
-    grep "  ${TRIVY_FILE}$" /tmp/checksums.txt | sha256sum -c -; \
+    apk add --no-cache ca-certificates curl; \
+    echo "Downloading Trivy ${TRIVY_VERSION} for ${TARGETARCH}"; \
+    curl --fail --location --retry 3 --retry-all-errors "${TRIVY_URL}/${TRIVY_FILE}" --output /tmp/trivy.tar.gz; \
+    curl --fail --location --retry 3 --retry-all-errors "${TRIVY_URL}/trivy_${TRIVY_VERSION}_checksums.txt" --output /tmp/checksums.txt; \
+    checksum="$(awk -v file="${TRIVY_FILE}" '$2 == file { print $1; exit }' /tmp/checksums.txt)"; \
+    test -n "${checksum}"; \
+    printf '%s  %s\n' "${checksum}" /tmp/trivy.tar.gz | sha256sum -c -; \
     tar -xzf /tmp/trivy.tar.gz -C /tmp trivy; \
     install -m 0755 /tmp/trivy /usr/local/bin/trivy
 
